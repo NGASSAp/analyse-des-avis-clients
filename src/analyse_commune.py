@@ -1,4 +1,5 @@
-﻿from datetime import datetime, timezone
+import json
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 from shutil import copyfile
@@ -51,3 +52,17 @@ def exporter_csv(tableau: pd.DataFrame, sortie: Path, encodage: str = "utf-8-sig
         temporaire.replace(sortie)
     finally:
         temporaire.unlink(missing_ok=True)
+
+
+
+
+
+def decoder_reponse_ollama(reponse):
+    reponse.raise_for_status()
+    try:
+        contenu = reponse.json()["response"]
+        if not isinstance(contenu, str):
+            raise TypeError("Le champ response doit être du texte.")
+        return json.loads(contenu)
+    except (KeyError, TypeError, ValueError) as erreur:
+        raise ValueError("Ollama a renvoyé un JSON illisible.") from erreur

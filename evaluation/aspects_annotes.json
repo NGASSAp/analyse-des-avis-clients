@@ -1,0 +1,26 @@
+﻿{
+  "5eb7c2da9c533d51770842edd98d33e53638693906578ec5d1547f5e7cc14384-0": {
+    "design": "positif"
+  },
+  "f42434859bd15ffb9b3aeb9c8eceda81e2c64a02a936057e57f26f6471aa810d-0": {
+    "design": "positif",
+    "sizing": "positif"
+  },
+  "d25205dc87912d4695e3b7ed80b908eab7c9914343f54a6fa9d0990354c1bc9f-0": {
+    "design": "positif",
+    "sizing": "negatif"
+  },
+  "feb717a22a28d5b84b25b7f85eac0e5ab813fccd1c8b9e721ab330833e930fd7-0": {
+    "design": "positif",
+    "sizing": "negatif"
+  },
+  "5336889ae1cd2543a2ab2d01d5e0a7baceefdd03fdf57ef4963ca71e4fff29a4-0": {
+    "design": "positif",
+    "fabric": "negatif",
+    "comfort": "negatif"
+  },
+  "4db8a88c1fda1df954f6fbf19f616ae924b4f7c67f999d93e87ccbef010df0c8-0": {
+    "design": "positif",
+    "sizing": "positif"
+  }
+}

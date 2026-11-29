@@ -2,8 +2,12 @@ import json
 from pathlib import Path
 import time
 import requests
-import pandas as pd
 from sklearn.metrics import classification_report, accuracy_score
+
+if __package__:
+    from .analyse_commune import charger_echantillon, exporter_csv
+else:
+    from analyse_commune import charger_echantillon, exporter_csv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FICHIER = BASE_DIR / "results" / "resultats_test.csv"
@@ -11,11 +15,7 @@ SORTIE = BASE_DIR / "results" / "predictions_llm.csv"
 OLLAMA_URL = "http://localhost:11434/api/generate"  # URL de l'API Ollama
 MODELE = "qwen3:1.7b"  # Nom du modèle Ollama à utiliser
 
-# chargement des données de test
-df = pd.read_csv(FICHIER, sep=",", encoding="utf-8")
-
-# sélection de 30 avis pour le premier test
-df_test = df.head(30).rename(columns={"sentiment_pred": "sentiment_pred_ml"}).copy()
+df_test = charger_echantillon(FICHIER).rename(columns={"sentiment_pred": "sentiment_pred_ml"})
 
 # fonction pour interroger le modèle Ollama
 def interroger_modele(texte):
@@ -115,8 +115,7 @@ df_test["sentiment_pred_llm"] = predictions
 df_test["temps_execution"] = temps_execution
 
 # enregistrement des résultats dans un fichier CSV
-SORTIE.parent.mkdir(parents=True, exist_ok=True)
-df_test.to_csv(SORTIE, index=False, sep=",", encoding="utf-8")
+exporter_csv(df_test, SORTIE, encodage="utf-8")
 print("\n Analyse terminée")
 print("Résultats enregistrés :", SORTIE)
 

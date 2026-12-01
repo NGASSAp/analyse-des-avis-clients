@@ -92,8 +92,7 @@ Review:
     ):
         raise ValueError("La réponse doit contenir uniquement la liste « aspects ».")
 
-    vus = set()
-    aspects_valides = []
+    par_categorie = {}
     texte_normalise = ' '.join(texte.casefold().split())
     for entree in resultat["aspects"]:
         if (
@@ -103,9 +102,6 @@ Review:
             or entree["sentiment"] not in SENTIMENTS
         ):
             raise ValueError(f"Aspect ou sentiment invalide : {entree!r}")
-        if entree["aspect"] in vus:
-            raise ValueError(f"Catégorie répétée : {entree['aspect']}")
-        vus.add(entree["aspect"])
         citation = entree["justification"]
         if not isinstance(citation, str) or not citation.strip():
             raise ValueError("La justification doit être une citation non vide.")
@@ -115,7 +111,14 @@ Review:
         if citation_normalisee not in texte_normalise or (indice and not indice.search(citation)):
             print(f"Aspect {categorie} écarté : citation absente ou sans indice explicite.")
             continue
-        aspects_valides.append(entree)
+        par_categorie.setdefault(categorie, {}).setdefault(entree["sentiment"], entree)
+
+    aspects_valides = []
+    for categorie, sentiments in par_categorie.items():
+        if len(sentiments) > 1:
+            print(f"Aspect {categorie} écarté : sentiments contradictoires.")
+            continue
+        aspects_valides.append(next(iter(sentiments.values())))
     return {"aspects": aspects_valides}
 
 

@@ -1,129 +1,109 @@
-
+import sys
 from pathlib import Path
+
 import pandas as pd
+import requests
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DOSSIER = BASE_DIR / "results" / "evaluation_absa"
+if __package__:
+    from .analyse_commune import exporter_csv
+    from .aspect_analysis import CATEGORIES, SENTIMENTS, analyse_aspect
+else:
+    from analyse_commune import exporter_csv
+    from aspect_analysis import CATEGORIES, SENTIMENTS, analyse_aspect
 
-CATEGORIES = {
-    "design", "sizing", "fabric", "comfort",
-    "quality", "price", "delivery", "other"
-}
-SENTIMENTS = {"positif", "negatif", "neutre"}
+DOSSIER = Path(__file__).resolve().parent.parent / "results" / "evaluation_absa" / "final"
 
-# Charger les données
-references = pd.read_csv(
-    DOSSIER / "annotations_manuelles.csv"
-).fillna("")
 
-predictions = pd.read_csv(
-    BASE_DIR / "results" / "aspects_detail.csv"
-).fillna("")
+def charger_references(dossier):
+    selection = pd.read_csv(dossier / "avis_a_annoter.csv", keep_default_na=False)
+    fichier_annotations = dossier / "annotations_manuelles.csv"
+    with fichier_annotations.open(encoding="utf-8-sig") as fichier:
+        entete = fichier.readline()
+    separateur = ";" if ";" in entete else ","
+    references = pd.read_csv(fichier_annotations, sep=separateur, keep_default_na=False)
+    colonnes = {"avis_id", "avis", "aspect", "sentiment", "statut"}
+    if not colonnes.issubset(references.columns):
+        raise ValueError(f"Colonnes manquantes dans {fichier_annotations}.")
+    if not selection["avis_id"].is_unique or selection.empty:
+        raise ValueError("La sélection doit contenir des identifiants uniques.")
+    textes = selection.set_index("avis_id")["avis"]
+    if set(references["avis_id"]) != set(textes.index):
+        raise ValueError("Les annotations doivent couvrir exactement les avis sélectionnés.")
+    if not references["avis"].eq(references["avis_id"].map(textes)).all():
+        raise ValueError("Le texte d'une annotation diffère de l'avis sélectionné.")
+    for colonne in ("aspect", "sentiment", "statut"):
+        references[colonne] = references[colonne].str.strip().str.lower()
 
-selection = pd.read_csv(
-    DOSSIER / "avis_a_annoter.csv"
-)
+    en_attente = references.loc[references["statut"].isin(["", "a_verifier"]), "avis_id"].nunique()
+    if en_attente:
+        raise ValueError(
+            f"{en_attente}/{len(selection)} avis restent à vérifier dans "
+            f"{dossier / 'annotations_manuelles.csv'}. "
+            "Pour chaque avis relu, renseignez les aspects et le sentiment avec le statut "
+            "'verifie', ou laissez ces deux champs vides avec le statut 'sans_aspect'."
+        )
 
-# Identifiants des avis à évaluer
-ids = set(selection["avis_id"].astype(str))
+    attendus = set()
+    for avis_id, groupe in references.groupby("avis_id"):
+        statuts = set(groupe["statut"])
+        if statuts == {"sans_aspect"} and len(groupe) == 1:
+            if groupe.iloc[0]["aspect"] == "" and groupe.iloc[0]["sentiment"] == "":
+                continue
+        if statuts != {"verifie"}:
+            raise ValueError(f"Annotation à vérifier ou statut incohérent pour {avis_id}.")
+        if not groupe["aspect"].isin(CATEGORIES).all() or not groupe["sentiment"].isin(SENTIMENTS).all():
+            raise ValueError(f"Catégorie ou sentiment invalide pour {avis_id}.")
+        if not groupe["aspect"].is_unique:
+            raise ValueError(f"Plusieurs annotations pour une même catégorie dans {avis_id}.")
+        attendus.update((avis_id, ligne.aspect, ligne.sentiment) for ligne in groupe.itertuples())
+    return selection, attendus
 
-for tableau in (references, predictions):
-    tableau["avis_id"] = tableau["avis_id"].astype(str)
-    tableau["aspect"] = tableau["aspect"].astype(str).str.strip().str.lower()
-
-# Vérifier les annotations
-if not ids.issubset(set(references["avis_id"])):
-    raise ValueError("Certains avis n'ont aucune ligne d'annotation.")
-
-if (references["aspect"] == "").all():
-    raise ValueError("Le fichier d'annotations est encore vide.")
-
-if not set(references["aspect"]).issubset(CATEGORIES | {""}):
-    raise ValueError("Catégorie d'aspect inconnue.")
-
-references["sentiment"] = (
-    references["sentiment"].astype(str).str.strip().str.lower()
-)
-
-if not set(references["sentiment"]).issubset(SENTIMENTS | {""}):
-    raise ValueError("Sentiment inconnu.")
-
-if ((references["aspect"] != "") &
-    (~references["sentiment"].isin(SENTIMENTS))).any():
-    raise ValueError("Aspect annoté sans sentiment valide.")
-
-# Adapter le nom de colonne des prédictions
-predictions["sentiment"] = (
-    predictions["sentiment_aspect"]
-    .astype(str).str.strip().str.lower()
-)
-
-# Ne garder que les avis sélectionnés
-references = references[references["avis_id"].isin(ids)]
-predictions = predictions[predictions["avis_id"].isin(ids)]
-
-def ensembles(tableau, avec_sentiment=False):
-    resultat = set()
-    for _, ligne in tableau.iterrows():
-        if not ligne["aspect"]:
-            continue
-        cle = (ligne["avis_id"], ligne["aspect"])
-        if avec_sentiment:
-            cle += (ligne["sentiment"],)
-        resultat.add(cle)
-    return resultat
 
 def calculer_scores(vrais, predits):
     vp = len(vrais & predits)
     fp = len(predits - vrais)
     fn = len(vrais - predits)
-
-    precision = vp / (vp + fp) if vp + fp else 0
-    rappel = vp / (vp + fn) if vp + fn else 0
-    f1 = (
-        2 * precision * rappel / (precision + rappel)
-        if precision + rappel else 0
-    )
-
     return {
-        "precision": round(precision, 3),
-        "recall": round(rappel, 3),
-        "f1_score": round(f1, 3),
+        "precision": round(vp / (vp + fp), 3) if vp + fp else 0,
+        "recall": round(vp / (vp + fn), 3) if vp + fn else 0,
+        "f1_score": round(2 * vp / (2 * vp + fp + fn), 3) if vp + fp + fn else 0,
         "VP": vp,
         "FP": fp,
-        "FN": fn
+        "FN": fn,
     }
 
-# Evaluation de la détection des aspects
-vrais_aspects = ensembles(references)
-predits_aspects = ensembles(predictions)
 
-scores_detection = calculer_scores(
-    vrais_aspects, predits_aspects
-)
+def main():
+    try:
+        selection, attendus = charger_references(DOSSIER)
+    except ValueError as erreur:
+        print(f"Évaluation impossible. {erreur}", file=sys.stderr)
+        return
+    predits = set()
+    echecs = 0
+    for ligne in selection.itertuples(index=False):
+        try:
+            reponse = analyse_aspect(ligne.avis)
+        except (requests.exceptions.RequestException, ValueError) as erreur:
+            echecs += 1
+            print(f"Échec Ollama pour {ligne.avis_id} : {erreur}")
+            continue
+        predits.update((ligne.avis_id, a["aspect"], a["sentiment"]) for a in reponse["aspects"])
 
-# Evaluation conjointe aspect + sentiment
-vrais_couples = ensembles(references, True)
-predits_couples = ensembles(predictions, True)
+    if echecs == len(selection):
+        raise RuntimeError("Évaluation interrompue : aucune réponse valide d’Ollama.")
+    mesures = [
+        ("detection", {e[:2] for e in attendus}, {e[:2] for e in predits}),
+        ("aspect_sentiment", attendus, predits),
+    ]
+    rapport = pd.DataFrame([
+        {"evaluation": nom, **calculer_scores(vrais, predictions),
+         "avis_evalues": len(selection), "echecs_ollama": echecs}
+        for nom, vrais, predictions in mesures
+    ])
+    print(rapport.to_string(index=False))
+    exporter_csv(rapport, DOSSIER / "rapport_evaluation.csv")
 
-scores_complets = calculer_scores(
-    vrais_couples, predits_couples
-)
 
-print("\n=== DETECTION DES ASPECTS ===")
-print(scores_detection)
-
-print("\n=== ASPECT + SENTIMENT ===")
-print(scores_complets)
-
-# Sauvegarder les résultats
-rapport = pd.DataFrame([
-    {"evaluation": "detection", **scores_detection},
-    {"evaluation": "aspect_sentiment", **scores_complets}
-])
-
-rapport.to_csv(
-    DOSSIER / "rapport_evaluation.csv",
-    index=False,
-    encoding="utf-8-sig"
-)
+if __name__ == "__main__":
+    main()

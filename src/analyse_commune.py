@@ -10,7 +10,10 @@ import pandas as pd
 from sklearn.model_selection import train_test_split
 
 
-def charger_echantillon(fichier: Path, taille: int = 100) -> pd.DataFrame:
+def charger_echantillon(
+    fichier: Path, taille: int = 100, *,
+    textes_exclus: set[str] | None = None, ids_exclus: set[str] | None = None,
+) -> pd.DataFrame:
     avis = pd.read_csv(fichier)
     avis = avis.dropna(subset=["avis", "sentiment_reel"]).copy()
     avis["avis"] = avis["avis"].str.strip()
@@ -21,6 +24,14 @@ def charger_echantillon(fichier: Path, taille: int = 100) -> pd.DataFrame:
     empreintes = avis["avis"].map(lambda texte: sha256(texte.encode("utf-8")).hexdigest())
     occurrences = empreintes.groupby(empreintes).cumcount().astype(str)
     avis.insert(0, "avis_id", empreintes + "-" + occurrences)
+    if textes_exclus:
+        exclus = {" ".join(texte.casefold().split()) for texte in textes_exclus}
+        textes = avis["avis"].map(lambda texte: " ".join(texte.casefold().split()))
+        avis = avis[~textes.isin(exclus)]
+    if ids_exclus:
+        avis = avis[~avis["avis_id"].isin(ids_exclus)]
+    if avis.empty:
+        raise ValueError("Aucun avis indépendant disponible après les exclusions.")
     if len(avis) <= taille:
         return avis.reset_index(drop=True)
 

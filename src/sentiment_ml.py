@@ -54,12 +54,14 @@ parametres = {"tfidf__max_features": [10000, 20000], "tfidf__ngram_range": [(1, 
 recherche = GridSearchCV(estimator=modele, param_grid=parametres, scoring="f1_macro", cv=3, n_jobs=-1)
 
 # Entraîner le modèle
-modele.fit(x_train, y_train)
+recherche.fit(x_train, y_train)
 
 print("\nModèle entraîné avec succès !")
 
-recherche.fit(x_train, y_train)
 print("\nMeilleurs hyperparamètres trouvés :", recherche.best_params_)
+
+# Utiliser le meilleur modèle pour les prédictions
+modele = recherche.best_estimator_
 
 # prédictions
 y_pred = modele.predict(x_test)
